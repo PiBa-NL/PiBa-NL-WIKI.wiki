@@ -1,13 +1,8 @@
-My preliminary steps for building a pfSense 2.4 .iso file.
-Stuff might be missing, and stuff will change over time.
+My preliminary steps for building a pfSense 2.4 / FreeBSD 11 .iso file.
+Stuff might be missing, and stuff will change over time, and might not be updated.
 
 Hope they help you get started at least part if the way.
-It is still a work in progress, and as you can see ive used PiBaSense as the productname for now..
-
-Regards,
-PiBa-NL
-
-= pfSense 2.4 / FreeBSD 11 =
+It is still a work in progress, and as you can see ive used MyFirewall as the productname for now..
 
 == Forking repositories. Fork and change the following ==
 
@@ -19,10 +14,9 @@ Make sure to set the following options:
 * PKG_REPO_SIGNING_COMMAND
 
 ==== FreeBSD-src : RELENG_2_4 ====
-Create files from their pfSense* counterparts:
-
-* /release/conf/PiBaSense*.conf 3x conf
-* /sys/amd64/conf/PiBaSense
+Create files from their original counterparts:
+* /release/conf/MyFirewall*.conf 3x conf
+* /sys/amd64/conf/MyFirewall
 
 ==== FreeBSD-ports : devel ====
 
@@ -66,19 +60,19 @@ Create files from their pfSense* counterparts:
 	echo "cat repo.pub" >> sign.sh
 	echo "echo END" >> sign.sh
 
-	cd /usr && git clone -b PiBaSense https://github.com/PiBa-NL/pfsense.git PiBaSense
+	cd /usr && git clone -b MyFirewall https://github.com/PiBa-NL/pfsense.git MyFirewall
 
 	echo # 'zroot' zfs volume is required for poudriere
-	cd /usr/PiBaSense/ && mkfile 4G file1
-	zpool create zroot /usr/PiBaSense/file1
+	cd /usr/MyFirewall/ && mkfile 4G file1
+	zpool create zroot /usr/MyFirewall/file1
 	zpool list
 
 	echo ## Now the heavy work starts, several of below steps with 'time' command can take multiple hours to complete
 
-	cd /usr/PiBaSense/ && time ./build.sh --setup-poudriere
+	cd /usr/MyFirewall/ && time ./build.sh --setup-poudriere
 
-	cd /usr/PiBaSense/ && ./build.sh --update-poudriere-ports
-	cd /usr/PiBaSense/ && time ./build.sh -u --update-pkg-repo
+	cd /usr/MyFirewall/ && ./build.sh --update-poudriere-ports
+	cd /usr/MyFirewall/ && time ./build.sh -u --update-pkg-repo
 
-	cd /usr/PiBaSense/ && time ./build.sh --build-kernels
-	cd /usr/PiBaSense/ && time ./build.sh -u iso
+	cd /usr/MyFirewall/ && time ./build.sh --build-kernels
+	cd /usr/MyFirewall/ && time ./build.sh -u iso
