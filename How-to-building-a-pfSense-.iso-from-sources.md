@@ -65,6 +65,7 @@ Make sure the dns record release-staging.piba-nl.nl A record points back to the 
 	openssl genrsa -out repo.key 2048
 	chmod 0400 repo.key
 	openssl rsa -in repo.key -out repo.pub -pubout
+	sh -c '( echo "function: sha256"; echo "fingerprint: $(sha256 -q repo.pub)"; ) > fingerprint'
 
 	echo # then it would call the below script from pkg over a ssh connection, for now make it available locally..
 	cd /root
