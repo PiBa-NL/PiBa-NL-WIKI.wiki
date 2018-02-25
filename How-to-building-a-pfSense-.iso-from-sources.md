@@ -78,12 +78,12 @@ Make sure the dns record release-staging.piba-nl.nl A record points back to the 
 	echo "cat repo.pub" >> sign.sh
 	echo "echo END" >> sign.sh
 
-	cd /usr && git clone -b MyFirewall_2_4 https://github.com/PiBa-NL/pfsense.git MyFirewall
-
 	echo # 'zroot' zfs volume is required for poudriere (not needed if base FreeBSD system is also installed with ZFS)
 	cd /usr/MyFirewall/ && mkfile 4G file1
 	zpool create zroot /usr/MyFirewall/file1
 	zpool list
+
+	cd /usr && git clone -b MyFirewall_2_4 https://github.com/PiBa-NL/pfsense.git MyFirewall
 
 	echo ## Now the heavy work starts, several of below steps with 'time' command can take multiple hours to complete
 
