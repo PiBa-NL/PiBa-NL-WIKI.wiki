@@ -33,7 +33,18 @@ Create files from their original counterparts:
 	pkg install -y poudriere-devel
 	pkg install -y mkfile
 	pkg install -y rsync
+	pkg install -y nginx
+	
+## Configure Nginx add to /usr/local/etc/nginx/nginx.conf:
+        location /ce/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel {
+			alias /usr/local/poudriere/data/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel;
+			autoindex on;
+        }
 
+## DNS
+Make sure the dns record release-staging.piba-nl.nl A record points back to the nginx pkg webserver machine.. (can use a upstream dnsresolver hostoverride for that)
+	
+## Install and build
 	echo ## Installing optional packages
 	echo # Allow closing ssh session without stoping the running build commands..
 	pkg install -y screen
