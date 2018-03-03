@@ -1,13 +1,113 @@
-My preliminary steps for building a pfSense 2.4.3dev / FreeBSD 11.1 .iso file.
+My steps for building a pfSense 2.4.3dev / FreeBSD 11.1 .iso file.
 Stuff might be missing, and stuff will change over time, and might not be updated.
 
 Hope this helps you get started at least part of the way.
 It is still a work in progress, and as you can see ive used MyFirewall as the productname for now..
 
+# Prepare a VM to build on
+Create VirtualMachine on your favorite hypervisor platform.
+* CPU: as much as you can spare (building takes a long time and is cpu intensive.. 16 or more vCPU's can be nice to have.)
+* Mem: 8 GB prefered, no less than 4164MB(to have zfs prefetch enabled..)
+* Disk: 30 GB should be sufficient
+
+# Install / configure FreeBSD
+Install the version of FreeBSD that pfsense needs. 11.1 in this case.
+
+#### allow root to login over ssh (NEVER DO THIS on a production machine, only for testing/easy access)
+	echo PermitRootLogin yes >> /etc/ssh/sshd_config
+	service sshd restart
+
+## Installing required packages on the the build machine for building the sources..
+	echo ## Installing required packages
+	pkg install -y pkg
+	pkg install -y git
+	pkg install -y poudriere-devel
+	pkg install -y mkfile
+	pkg install -y rsync
+	pkg install -y nginx
+	
+## Configure Nginx to host the package repository on the buildmachine itself
+Add to /usr/local/etc/nginx/nginx.conf inside the server { .. } part:
+
+        location /ce/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel {
+			alias /usr/local/poudriere/data/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel;
+			autoindex on;
+        }
+
+
+Do we need this one as well?: (To install a pre-build pkg from for example.?. which seems to be required during `build iso`)
+
+	    location /ce/packages/MyFirewall_MyFirewall_2_4_amd64-core {
+			alias /usr/local/poudriere/data/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel;
+			autoindex on;
+	    }
+
+
+
+Start the nginx service: `service nginx onestart`
+
+## DNS
+Make sure the dns record release-staging.piba-nl.nl A record points back to the nginx pkg webserver machine.. (can use a upstream dnsresolver hostoverride for that)
+
+My attempts to configure the above this on the build machine itself with a hosts file have not worked sofar..
+Things i tried..:
+* echo 192.168.8.93 release-staging.piba-nl.nl >> /etc/hosts
+And once poudriere was build that also didn't help:
+* echo 192.168.8.93 release-staging.piba-nl.nl >> /usr/local/poudriere/jails/MyFirewall_MyFirewall_2_4_amd64/etc/hosts
+* echo 192.168.8.93 release-staging.piba-nl.nl >> /usr/local/poudriere/jails/MyFirewall_MyFirewall_2_4_amd64/usr/src/etc/hosts
+
+## Preparing the environment
+### Installing optional packages
+Install tools that can manage the machine and build process to debug stuff..  
+`screen` allows closing ssh session without stopping the running build commands.  
+`ag` from the_silver_searcher is a fast code/script/text searcher, if you want to find where a variable is used/defined or a error message might be generated.  
+`htop` is a nice 'graphical' top.
+
+	pkg install -y screen
+	pkg install -y the_silver_searcher
+	pkg install -y htop
+	rehash
+	screen
+
+## Installing official ports tree as some files are read from /etc/ports/..
+_(todo find out what exactly.., should it perhaps just be a copy of the FreeBSD-Ports forked repository?)_
+
+	portsnap fetch extract
+
+## Generate repository signing key
+This should be hosted on some secure private signing server
+
+	cd /root/
+	openssl genrsa -out repo.key 2048
+	chmod 0400 repo.key
+	openssl rsa -in repo.key -out repo.pub -pubout
+	sh -c '( echo "function: sha256"; echo "fingerprint: $(sha256 -q repo.pub)"; ) > fingerprint'
+
+	echo # then it would call the below script from pkg over a ssh connection, for now make it available locally..
+	cd /root
+	echo "#\!/bin/sh" > sign.sh
+	echo "read -t 2 sum" >> sign.sh
+	echo "[ -z "\"\$sum\"" ] && exit 1" >> sign.sh
+	echo "echo SIGNATURE" >> sign.sh
+	echo "echo -n "\$sum" | openssl dgst -sign /root/repo.key -sha256 -binary" >> sign.sh
+	echo "echo" >> sign.sh
+	echo "echo CERT" >> sign.sh
+	echo "cat repo.pub" >> sign.sh
+	echo "echo END" >> sign.sh
+	chmod +x /root/sign.sh
+
+	echo # 'zroot' zfs volume is required for poudriere (not needed if base FreeBSD system is also installed with ZFS)
+	cd /usr/MyFirewall/ && mkfile 4G file1
+	zpool create zroot /usr/MyFirewall/file1
+	zpool list
+
+
 # Forking repositories. Fork and change the following.
+If you use my git repository, it should work as a proof of concept on what is needed to build, but it will be outdated.. and I'm not intending to keep up with new/recent commits changes.. You can however check what commits i added to the 3 repositories to make the MyFirewall build succeed, so you can make similar changes in your own forks..
+  
 (==Repository : old-branche > new-branche==)
 ### == pfSense : master > MyFirewall_2_4 ==
-Create file: /build.conf using build.conf.sample as a example.
+Create file: /build.conf using build.conf.sample as a example.  
 Make sure to set the following options adapted for your domain and git-repositories:
 
 	 export PRODUCT_NAME="MyFirewall"
@@ -26,94 +126,102 @@ Create files from their original counterparts:
 * /sysutils/pfSense-upgrade/files/MyFirewall-upgrade.wrapper
 
 
-## Installing packages on the the build machine and building the sources..
-	echo ## Installing required packages
-	pkg install -y pkg
-	pkg install -y git
-	pkg install -y poudriere-devel
-	pkg install -y mkfile
-	pkg install -y rsync
-	pkg install -y nginx
-	
-## Configure Nginx add to /usr/local/etc/nginx/nginx.conf:
-        location /ce/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel {
-			alias /usr/local/poudriere/data/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel;
-			autoindex on;
-        }
+# Build the sources
+Once the repositories are prepared with all desired/required changes the checkout of repositories and compiling of code and kernel can be done.
 
-## DNS
-Make sure the dns record release-staging.piba-nl.nl A record points back to the nginx pkg webserver machine.. (can use a upstream dnsresolver hostoverride for that)
-	
-## Install and build
-	echo ## Installing optional packages
-	echo # Allow closing ssh session without stoping the running build commands..
-	pkg install -y screen
-	echo # Fast code/script searcher, if you want to find where a variable is used/defined.
-	pkg install -y the_silver_searcher
-	echo # Nice 'graphical' top
-	pkg install -y htop
-	rehash
-	screen
-
-	echo ## Installing official ports tree as some files are read from /etc/ports/..
-	echo ## (todo find out what exactly.., should it perhaps just be a copy of the FreeBSD-Ports forked repository?)
-	portsnap fetch extract
-
-	echo ## Generate repository signing key
-	echo ## This should be hosted on some secure private signing server
-	cd /root/
-	openssl genrsa -out repo.key 2048
-	chmod 0400 repo.key
-	openssl rsa -in repo.key -out repo.pub -pubout
-	sh -c '( echo "function: sha256"; echo "fingerprint: $(sha256 -q repo.pub)"; ) > fingerprint'
-
-	echo # then it would call the below script from pkg over a ssh connection, for now make it available locally..
-	cd /root
-	echo "#\!/bin/sh" > sign.sh
-	echo "read -t 2 sum" >> sign.sh
-	echo "[ -z "\"\$sum\"" ] && exit 1" >> sign.sh
-	echo "echo SIGNATURE" >> sign.sh
-	echo "echo -n "\$sum" | openssl dgst -sign /root/repo.key -sha256 -binary" >> sign.sh
-	echo "echo" >> sign.sh
-	echo "echo CERT" >> sign.sh
-	echo "cat repo.pub" >> sign.sh
-	echo "echo END" >> sign.sh
-
-	echo # 'zroot' zfs volume is required for poudriere (not needed if base FreeBSD system is also installed with ZFS)
-	cd /usr/MyFirewall/ && mkfile 4G file1
-	zpool create zroot /usr/MyFirewall/file1
-	zpool list
-
+## Checkout the sources from the main repository
 	cd /usr && git clone -b MyFirewall_2_4 https://github.com/PiBa-NL/pfsense.git MyFirewall
 
-	echo ## Now the heavy work starts, several of below steps with 'time' command can take multiple hours to complete
+## Now the heavy work starts, several of below steps with 'time' command can take multiple hours to complete
+### Create the JAIL where the actual compilation of sources will happen in.
+If ran a second time the old jail is deleted. (If it appears to do nothing press 'y' and 'enter'..)  
+Processing time **32 minutes** on a 8core+8hyperthreads machine..
+Check log in case of problems: /usr/MyFirewall/logs/poudriere.log (it grew to 84MB on first time)
 
-	echo ## This will create the JAIL where the actual compilation of sources will happen in. 
-	echo ## If ran a second time the old jail is deleted. (If it appears to do nothing press 'y' and 'enter'..)
-	echo ## 32 minutes on a 8core+8hyperthreads machine..
 	cd /usr/MyFirewall/ && time ./build.sh --setup-poudriere
+Expected output last lines:
 
-	echo ## This will checkout git ports and rename them from pfSense-pkg-packagename to MyFirewall-pkg-packagename
+> 	Done!  
+> 	\>\>\> Poudriere is now configured!  
+> 	\>\>\> Operation ./build.sh has ended at Fri Mar  2 22:47:19 CET 2018  
+> 	21972.730u 4099.210s 32:32.33 1335.4%   55171+716k 960962+3220355io 742933pf+0w
+
+## This will checkout git ports and rename them from pfSense-pkg-packagename to MyFirewall-pkg-packagename
+
 	cd /usr/MyFirewall/ && ./build.sh --update-poudriere-ports
+> Done!  
+> \>\>\> Operation ./build.sh has ended at Fri Mar  2 22:50:19 CET 2018
 
-	echo ## This will compile all +-500 'ports'..
-	echo ## After this step the files from /usr/local/poudriere/data/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel/ can be used to create the package repository make sure it is accessible and matching the servername/url configured in the build.conf.
-	echo ## http://release-staging.piba-nl.nl/ce/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel/All/
+## Compile all +-500 'ports'..
+After this step the files from /usr/local/poudriere/data/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel/ can be used to create the package repository make sure it is accessible and matching the servername/url configured in the build.conf.
+http://release-staging.piba-nl.nl/ce/packages/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel/All/  
+Processing time **1 hour 11 minutes** on a 8core+8hyperthreads machine..
+
 	cd /usr/MyFirewall/ && time ./build.sh --update-pkg-repo
+Check for progress/problems
+* `/usr/local/poudriere/data/logs/bulk/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel/latest/logs`
+* `/usr/MyFirewall/logs/poudriere.log`
 
-	echo ## This will checkout the FreeBSD-src git sources and compile the kernel..
+> \>\>\> Signing repository... Failed!  
+> \>\>\> ERROR: An error occurred trying to sign repo  
+>   
+> ####################################  
+> Something went wrong, check errors!  
+> ####################################  
+>   
+> NOTE: a lot of times you can run './build.sh --clean-builder' to resolve.  
+>   
+> Log saved on /usr/MyFirewall/logs/poudriere.log  
+>   
+> Terminated  
+> 22997.474u 10366.334s 1:11:49.50 774.1% 34195+502k 2380987+3790353io 2964964pf+108w  
+
+Okay poudriere.log tells me i forgot to chmod +x the sign.sh file, so did that and kicked off the --update-pkg-repo again:
+
+> \>\>\> Signing repository... Done!  
+> \>\>\> Signing Latest/pkg.txz for bootstraping... Done!  
+> \>\>\> Operation ./build.sh has ended at Sat Mar  3 00:53:53 CET 2018  
+> 66.055u 62.870s 0:37.36 345.0%  2910+245k 48573+47369io 10269pf+0w  
+
+
+
+## Checkout the FreeBSD-src git sources and compile the kernel..
+Processing time **10 minutes** on a 8core+8hyperthreads machine..
+
 	cd /usr/MyFirewall/ && time ./build.sh --build-kernels
 
-	echo ## This pulls packages from the earlier created repositories and should if all go's well create the MyFirewall.iso file..
+> ====>> Creating core package kernel  
+> ====>> Removing immutable flags from /tmp/kernel.jEBcNgk  
+> ====>> Removing recursively /tmp/kernel.jEBcNgk  
+> \>\>\> Operation ./build.sh has ended at Sat Mar  3 01:08:52 CET 2018  
+> 1708.647u 207.588s 9:49.23 325.2%       44708+596k 65226+1073592io 389666pf+0w
+
+
+## Pulls packages from the earlier created repositories and should if all go's well create the MyFirewall.iso file..
+Processing time ** minutes** on a 8core+8hyperthreads machine..
+
 	cd /usr/MyFirewall/ && time ./build.sh -i iso
+
+> \>\>\> /usr/MyFirewall/tmp/MyFirewall/ now contains:  
+> /usr/MyFirewall/tmp/MyFirewall/installer/MyFirewall-CE-2.4.3-DEVELOPMENT-amd64-20180303-0229.iso.gz  
+> \>\>\> Operation ./build.sh has ended at Sat Mar  3 02:43:38 CET 2018  
+> 954.347u 468.685s 13:56.90 170.0%       818+220k 131060+420973io 193848pf+0w  
+
+
+Check for progress/problems:
+* /usr/MyFirewall/logs/install_pkg_install_ports.txt
+* /usr/MyFirewall/logs/buildworld.amd64
+
+
 
 # Troubleshooting..
 ## Check the logs.
-If errors are reported during: **./build.sh --update-pkg-repo** check the logfiles that are stored in:
-`/usr/local/poudriere/data/logs/bulk/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel`
+Often they will provide a clue about what happened.. Also check onscreen output.
+If all else fails read the buildscripts and try to find what step could possibly be failing..
+There might be a mismatch between ports and pfSense repository expectations.
+Also not all faults are 'fatal'.. Some can be ignored (without immediately visible issues..)
 
-During `build.sh iso` the log is set to:
-`LOGFILE set to /usr/MyFirewall/logs/buildworld.amd64`
+Once you find a problem try and find any status/progress/error messages that surround it
 
 ## Start over from nothing..
 Even though it will take several hours again.. sometimes its best to just start fresh again..
