@@ -25,6 +25,7 @@ Install the version of FreeBSD that pfsense needs. 11.1 in this case.
 	pkg install -y mkfile
 	pkg install -y rsync
 	pkg install -y nginx
+	pkg install -y unbound
 	
 ## Configure Nginx to host the package repository on the buildmachine itself
 Add to /usr/local/etc/nginx/nginx.conf inside the server { .. } part:
@@ -47,14 +48,30 @@ Do we need this one as well?: (To install a pre-build pkg from for example.?. wh
 Start the nginx service: `service nginx onestart`
 
 ## DNS
-Make sure the dns record release-staging.piba-nl.nl A record points back to the nginx pkg webserver machine.. (can use a upstream dnsresolver hostoverride for that)
+Make sure the dns record release-staging.piba-nl.nl A record points back to the nginx pkg webserver machine..
+In this case we are using Unbound on the buildmachine for this task.
 
-My attempts to configure the above this on the build machine itself with a hosts file have not worked sofar..
-Things i tried..:
-* echo 192.168.8.93 release-staging.piba-nl.nl >> /etc/hosts
-And once poudriere was build that also didn't help:
-* echo 192.168.8.93 release-staging.piba-nl.nl >> /usr/local/poudriere/jails/MyFirewall_MyFirewall_2_4_amd64/etc/hosts
-* echo 192.168.8.93 release-staging.piba-nl.nl >> /usr/local/poudriere/jails/MyFirewall_MyFirewall_2_4_amd64/usr/src/etc/hosts
+Put the localhost nameserver in /etc/resolv.conf so the system will know to use the local unbound installation:  
+**--- /etc/resolv.conf ---**
+
+	nameserver 127.0.0.1
+
+Create the unbound.conf configuration file, pointing the domainname used for the 'package webserver' (the IP of the buildmachine running nginx):  
+**--- /root/unbound.conf ---**
+
+	server:  
+	port: 53  
+	interface: 0.0.0.0  
+	local-zone: "piba-nl.nl." static  
+	local-data: "release-staging.piba-nl.nl. IN A 192.168.0.93"  
+	forward-zone:  
+	name: "."  
+	forward-addr: 192.168.0.1@53  
+
+And start unbound with:
+
+	unbound -c /root/unbound.conf
+
 
 ## Preparing the environment
 ### Installing optional packages
