@@ -177,6 +177,7 @@ Processing time **1 hour 11 minutes** on a 8core+8hyperthreads machine..
 	cd /usr/MyFirewall/ && time ./build.sh --update-pkg-repo
 Check for progress/problems
 * `/usr/local/poudriere/data/logs/bulk/MyFirewall_MyFirewall_2_4_amd64-MyFirewall_devel/latest/logs`
+* `/usr/local/poudriere/data/logs/bulk/latest-per-pkg/`
 * `/usr/MyFirewall/logs/poudriere.log`
 
 > \>\>\> Signing repository... Failed!  
