@@ -1,3 +1,8 @@
+----
+  Edit 2019-10-17, thanks Augustin-FL for providing updated steps for pfSense 2.5.0-beta in your repository:
+  -  https://github.com/Augustin-FL/building-pfsense-iso-from-source
+----
+
 My steps for building a pfSense 2.4.3dev / FreeBSD 11.1 .iso file.
 Stuff might be missing, and stuff will change over time, and might not be updated.
 
